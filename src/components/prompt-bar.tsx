@@ -9,7 +9,8 @@ import {
   KeyRound,
   Plus,
 } from "lucide-react";
-import { getUserKey } from "@/lib/user-key";
+import { hasUserKey } from "@/lib/user-key";
+import { uploadReference, MissingKeyError } from "@/lib/fal-client";
 
 type Props = {
   busy: boolean;
@@ -58,8 +59,7 @@ export function PromptBar({ busy, hasKey, onRequestKey, onGenerate }: Props) {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (files.length === 0) return;
-    const key = getUserKey();
-    if (!key) {
+    if (!hasUserKey()) {
       onRequestKey();
       return;
     }
@@ -69,22 +69,18 @@ export function PromptBar({ busy, hasKey, onRequestKey, onGenerate }: Props) {
     try {
       const uploaded: string[] = [];
       for (const file of accepted) {
-        const form = new FormData();
-        form.append("file", file);
-        const res = await fetch("/api/upload", {
-          method: "POST",
-          headers: { "x-fal-user-key": key },
-          body: form,
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Upload failed");
-        uploaded.push(data.url);
+        const url = await uploadReference(file);
+        uploaded.push(url);
       }
       setImageUrls((prev) =>
         [...prev, ...uploaded].slice(0, MAX_REFERENCE_IMAGES)
       );
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Upload failed");
+      if (err instanceof MissingKeyError) {
+        onRequestKey();
+      } else {
+        setUploadError(err instanceof Error ? err.message : "Upload failed");
+      }
     } finally {
       setUploading(false);
     }

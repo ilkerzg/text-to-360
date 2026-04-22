@@ -9,7 +9,8 @@ import { PromptBar } from "@/components/prompt-bar";
 import { HistoryPanel, type HistoryEntry } from "@/components/history-panel";
 import { HelpPanel } from "@/components/help-panel";
 import { SettingsDialog } from "@/components/settings-dialog";
-import { getUserKey, hasUserKey, subscribeUserKey } from "@/lib/user-key";
+import { hasUserKey, subscribeUserKey } from "@/lib/user-key";
+import { generatePanorama, MissingKeyError } from "@/lib/fal-client";
 import { Sparkles } from "lucide-react";
 
 const DEFAULT_PANO =
@@ -77,39 +78,26 @@ export default function Page() {
 
   const handleGenerate = useCallback(
     async (prompt: string, imageUrls: string[]) => {
-      const key = getUserKey();
-      if (!key) {
-        setSettingsOpen(true);
-        return;
-      }
       setBusy(true);
       setError(null);
       try {
-        const res = await fetch("/api/generate", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-fal-user-key": key,
-          },
-          body: JSON.stringify({ prompt, imageUrls }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Generation failed");
-
+        const { url, mode } = await generatePanorama({ prompt, imageUrls });
         const entry: HistoryEntry = {
           id: crypto.randomUUID(),
-          url: data.url,
+          url,
           prompt: imageUrls.length > 0 ? "(image-to-360)" : prompt,
-          mode:
-            data.mode ??
-            (imageUrls.length > 0 ? "image-to-360" : "text-to-360"),
+          mode,
           createdAt: Date.now(),
         };
         saveHistory([entry, ...history]);
-        setCurrentUrl(data.url);
+        setCurrentUrl(url);
         setHideHint(false);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Generation failed");
+        if (err instanceof MissingKeyError) {
+          setSettingsOpen(true);
+        } else {
+          setError(err instanceof Error ? err.message : "Generation failed");
+        }
       } finally {
         setBusy(false);
       }
